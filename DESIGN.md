@@ -12,7 +12,8 @@
 - Names the wrong string instead of giving a false direction, and ignores the last string while it rings on.
 - String colours come from the note highway.
 - **Safety:** never asks for more than 2 semitones above standard. Higher values in a chart are low tunings written an octave up, so they drop an octave, and those songs never open the tuner by themselves.
-- 6-string guitar and 4- or 5-string bass. Anything else, including a 5-string bass with a high C, gets the standard tuner.
+- 6-, 7- and 8-string guitar and 4-, 5- and 6-string bass, as in the game's own list. A 5-string bass with a high C gets the standard tuner: to the game that is "+5" on every string, which looks the same as dangerous over-tightening.
+- A song with fewer strings than the instrument tunes only the strings they share, found by pitch: a 4-string part is the top four of a 5-string bass but the middle four of a 6-string.
 
 ## The top bar option
 The standard tuner builds its gear menu each time it opens and only knows its own faces. The plugin adds "Headstock (full screen)" to that list and handles the choice before the standard tuner sees it. The choice is kept in the plugin's own `localStorage` key, so removing the plugin leaves the standard tuner on the face it had.

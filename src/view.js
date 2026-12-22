@@ -15,6 +15,8 @@ const SIZES = { // by string count
     4: { gapX: 142, gapY: 74, top: 424, scale: 1, thick: 9 },
     5: { gapX: 116, gapY: 60, top: 408, scale: 0.82, thick: 9 },
     6: { gapX: 95, gapY: 50, top: 398, scale: 0.68, thick: 6.5 },
+    7: { gapX: 79, gapY: 43, top: 392, scale: 0.57, thick: 6 },
+    8: { gapX: 68, gapY: 38, top: 388, scale: 0.49, thick: 5.5 },
 };
 function layout(n) {
     const { gapX, gapY, top, scale, thick } = SIZES[n];

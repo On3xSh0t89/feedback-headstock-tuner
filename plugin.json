@@ -1,7 +1,7 @@
 {
   "id": "headstock_tuner",
   "name": "Headstock Tuner",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Full-screen tuner for guitar and bass: a headstock, one string at a time, and a dial that reads tenths of a cent. Opens before songs that need a different tuning.",
   "category": "tools",
   "script": "screen.js",

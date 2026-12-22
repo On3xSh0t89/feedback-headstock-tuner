@@ -1,5 +1,5 @@
 // YIN pitch detection, limited to the range of the instrument.
-export const RANGE = { bass: [22, 420], guitar: [45, 700] }; // Hz
+export const RANGE = { bass: [22, 420], guitar: [30, 700] }; // Hz
 const DIP = 0.15, QUIET = 0.004;
 
 export function detectPitch(x, sampleRate, [lowest, highest] = RANGE.bass) {

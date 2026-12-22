@@ -1,13 +1,28 @@
 // Tuning rules. No page, no audio: everything here is tested in tests/core.test.js.
 
-// Standard tuning by string count: 4- and 5-string bass, 6-string guitar.
-const STANDARD = { 4: [28, 33, 38, 43], 5: [23, 28, 33, 38, 43], 6: [40, 45, 50, 55, 59, 64] };
-const OPEN_TUNINGS = { '-2,-2,0,0,0,-2': 'Open G', '-2,0,0,-1,-2,-2': 'Open D', '0,0,2,2,2,0': 'Open A', '0,2,2,1,0,0': 'Open E', '-2,0,0,0,-2,-2': 'DADGAD' };
+// Standard tuning, low to high, for every instrument the game offers (lib/tunings.py).
+const STANDARD = {
+    'bass-4': [28, 33, 38, 43],
+    'bass-5': [23, 28, 33, 38, 43],
+    'bass-6': [23, 28, 33, 38, 43, 48],
+    'guitar-6': [40, 45, 50, 55, 59, 64],
+    'guitar-7': [35, 40, 45, 50, 55, 59, 64],
+    'guitar-8': [30, 35, 40, 45, 50, 55, 59, 64],
+};
+export const knows = (kind, count) => `${kind}-${count}` in STANDARD;
+const NAMED = {
+    'guitar-6': { '-2,-2,0,0,0,-2': 'Open G', '-2,0,0,-1,-2,-2': 'Open D', '0,0,2,2,2,0': 'Open A', '0,2,2,1,0,0': 'Open E', '-2,0,0,0,-2,-2': 'DADGAD' },
+    'guitar-8': { '-2,-2,0,0,0,0,0,0': 'Drop A + Drop E' },
+};
 const NOTES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 export const MAX_UP = 2;     // semitones above standard we will ever ask for
 const FINAL_CHECK_AFTER = 5; // cents: a string this far out can pull the others
 
-const note = (midi) => NOTES[((midi % 12) + 12) % 12];
+// Note names for a tuning. Flats, except that a lone F# among naturals stays F#.
+function noteNames(kind, offsets) {
+    const names = offsets.map((o, i) => NOTES[(((STANDARD[`${kind}-${offsets.length}`][i] + o) % 12) + 12) % 12]);
+    return names.some((n) => n.length > 1 && n !== 'Gb') ? names : names.map((n) => (n === 'Gb' ? 'F#' : n));
+}
 export const centsBetween = (hz, ref) => 1200 * Math.log2(hz / ref);
 
 // Low tunings are often written an octave up (B E A D as "+7"). Tightening a
@@ -17,19 +32,19 @@ export function safeOffsets(offsets) {
     return { offsets: out, folded: out.some((o, i) => o !== Math.round(Number(offsets[i]) || 0)) };
 }
 
-export function tuningName(offsets) {
-    if (OPEN_TUNINGS[offsets]) return OPEN_TUNINGS[offsets];
-    const base = STANDARD[offsets.length];
-    const names = offsets.map((o, i) => note(base[i] + o));
+export function tuningName(kind, offsets) {
+    const n = offsets.length, named = NAMED[`${kind}-${n}`]?.[offsets];
+    if (named) return named;
+    const names = noteNames(kind, offsets);
     const rest = offsets.slice(1);
-    if (offsets.every((o) => o === offsets[0])) return names[0] + ' Standard' + (offsets.length === 5 ? ' (5-string)' : '');
+    if (offsets.every((o) => o === offsets[0])) return names[0] + ' Standard' + (n === (kind === 'bass' ? 4 : 6) ? '' : ` (${n}-string)`);
     if (rest.every((o) => o === rest[0]) && offsets[0] === rest[0] - 2) return 'Drop ' + names[0];
     return 'Custom (' + names.join(' ') + ')';
 }
 
-export function targetsFor(offsets, refHz) {
-    const base = STANDARD[offsets.length];
-    return offsets.map((o, i) => ({ name: note(base[i] + o), hz: refHz * 2 ** ((base[i] + o - 69) / 12) }));
+export function targetsFor(kind, offsets, refHz) {
+    const base = STANDARD[`${kind}-${offsets.length}`], names = noteNames(kind, offsets);
+    return offsets.map((o, i) => ({ name: names[i], hz: refHz * 2 ** ((base[i] + o - 69) / 12) }));
 }
 
 // What to call string i when others share its letter (a guitar has two E strings).
@@ -51,19 +66,33 @@ export function presetsFrom(table, count) {
     return out;
 }
 
-// The strings a song uses on this instrument: a 4-string part sits on a 5-string's top four.
-export function sameStrings(have, count) {
-    return have && have.length ? have.slice(-count) : new Array(count).fill(0);
+// Where the smaller string set starts inside the bigger one. Usually the extra
+// strings are low ones, but a six-string bass also adds a high C.
+function startOf(kind, a, b) {
+    const small = STANDARD[`${kind}-${Math.min(a, b)}`], big = STANDARD[`${kind}-${Math.max(a, b)}`];
+    return big.indexOf(small[0]);
 }
 
-export function needsTuning({ have, haveRef, want, wantRef }) {
-    const mine = sameStrings(have, want.length);
+// The part of `offsets` that a `count`-string instrument of this kind shares.
+export function sharedStrings(kind, offsets, count) {
+    if (offsets.length <= count) return offsets;
+    const at = startOf(kind, offsets.length, count);
+    return offsets.slice(at, at + count);
+}
+
+// What the strings a song uses are in now.
+export function sameStrings(kind, have, count) {
+    return have && have.length ? sharedStrings(kind, have, count) : new Array(count).fill(0);
+}
+
+export function needsTuning({ kind, have, haveRef, want, wantRef }) {
+    const mine = sameStrings(kind, have, want.length);
     return want.some((o, i) => o !== mine[i]) || Math.abs(centsBetween(wantRef, haveRef)) > 10;
 }
 
-export function mergeOffsets(have, want, stringCount) {
+export function mergeOffsets(kind, have, want, stringCount) {
     const full = have && have.length === stringCount ? have.slice() : new Array(stringCount).fill(0);
-    full.splice(stringCount - want.length, want.length, ...want);
+    full.splice(startOf(kind, want.length, stringCount), want.length, ...want);
     return full;
 }
 

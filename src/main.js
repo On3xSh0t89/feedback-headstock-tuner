@@ -1,10 +1,10 @@
-import { MAX_UP, safeOffsets, tuningName, targetsFor, needsTuning, mergeOffsets, sameStrings, spokenName, presetsFrom, centsBetween, createSession } from './core.js';
+import { MAX_UP, safeOffsets, tuningName, targetsFor, needsTuning, mergeOffsets, sameStrings, sharedStrings, knows, spokenName, presetsFrom, centsBetween, createSession } from './core.js';
 import { RANGE } from './pitch.js';
 import { listen } from './listen.js';
 import { createView } from './view.js';
 
 const AUTO_KEY = 'headstock_tuner_auto', TOPBAR_KEY = 'headstock_tuner_topbar';
-const FALLBACK_COLORS = ['#e23b3b', '#e0c21f', '#2f9be0', '#ee8a26', '#58c46b', '#a259d9'];
+const FALLBACK_COLORS = ['#e23b3b', '#e0c21f', '#2f9be0', '#ee8a26', '#58c46b', '#a259d9', '#d94bb8', '#3cc4c4'];
 
 window.headstockTuner?.destroy?.(); // the game may load a newer version over this one
 const undo = [];
@@ -28,7 +28,7 @@ const topBarOn = () => stored(TOPBAR_KEY) === 'on';
 // null = one this screen can't draw or tune; the built-in tuner takes it.
 function myInstrument() {
     const w = bus?.workingTuning?.get?.();
-    if (!w || !(w.instrument === 'bass' ? [4, 5] : [6]).includes(w.stringCount)) return null;
+    if (!w || !knows(w.instrument, w.stringCount)) return null;
     // A five-string with a high C is a different set of strings, not a tighter low B.
     if (w.offsets?.some((o) => o > MAX_UP)) return null;
     return { kind: w.instrument, count: w.stringCount, offsets: w.offsets, ref: Number(w.referencePitch) || 440 };
@@ -40,7 +40,7 @@ function songWants(inst) {
     const ctx = bus.songTuningContext?.(info) || info;
     if (!!bus.isBassArrangement?.(ctx) !== (inst.kind === 'bass')) return null;
     const count = bus.effectiveStringCount?.(info.tuning, ctx) || info.tuning.length;
-    if (!(inst.kind === 'bass' ? [4, 5] : [6, 7, 8]).includes(count)) return null;
+    if (!knows(inst.kind, count)) return null;
     const { offsets, folded } = safeOffsets(info.tuning.slice(0, count));
     // A small offset means the recording isn't at A440. Whole octaves are a
     // charting trick for low tunings, so only the remainder matters.
@@ -48,17 +48,15 @@ function songWants(inst) {
     shift -= 1200 * Math.round(shift / 1200);
     if (Math.abs(shift) > 100) shift = 0;
     return {
-        offsets: offsets.slice(-inst.count), folded, count, tooMany: count > inst.count, capo: Number(info.capo) || 0,
+        offsets: sharedStrings(inst.kind, offsets, inst.count), folded, count, tooMany: count > inst.count, capo: Number(info.capo) || 0,
         ref: shift ? 440 * 2 ** (shift / 1200) : inst.ref,
     };
 }
 
-function colours(count) {
-    const c = window.highway?.getStringColors?.() || [];
-    const pick = (i) => c[i] || FALLBACK_COLORS[i % FALLBACK_COLORS.length];
-    // Outside a song the highway holds the four-string colours, so the low B is extra.
-    if (count === 5 && !inPlayer()) return [pick(4), pick(0), pick(1), pick(2), pick(3)];
-    return Array.from({ length: count }, (_, i) => pick(i));
+// The note highway's colours for this many strings.
+function colours(kind, count) {
+    const c = bus?.highwayColors?.toEffective?.(count, kind === 'bass') || [];
+    return Array.from({ length: count }, (_, i) => c[i] || FALLBACK_COLORS[i]);
 }
 
 // ── Holding the song ───────────────────────────────────────────────────────
@@ -87,11 +85,11 @@ function holdSong() {
 // ── The screen ─────────────────────────────────────────────────────────────
 function open({ inst, want, note, release, tunings, picked }) {
     close();
-    const targets = targetsFor(want.offsets, want.ref);
-    const now = sameStrings(inst.offsets, want.offsets.length);
-    const session = createSession({ targets, from: targetsFor(now, inst.ref).map((t) => t.hz) });
-    const names = colours(targets.length).map((color, i) => ({ color, name: targets[i].name, spoken: spokenName(targets.map((t) => t.name), i) }));
-    const title = tuningName(want.offsets) + (Math.abs(centsBetween(want.ref, 440)) > 1 ? `, A = ${want.ref.toFixed(1)}` : '');
+    const targets = targetsFor(inst.kind, want.offsets, want.ref);
+    const now = sameStrings(inst.kind, inst.offsets, want.offsets.length);
+    const session = createSession({ targets, from: targetsFor(inst.kind, now, inst.ref).map((t) => t.hz) });
+    const names = colours(inst.kind, targets.length).map((color, i) => ({ color, name: targets[i].name, spoken: spokenName(targets.map((t) => t.name), i) }));
+    const title = tuningName(inst.kind, want.offsets) + (Math.abs(centsBetween(want.ref, 440)) > 1 ? `, A = ${want.ref.toFixed(1)}` : '');
     const inSong = !!release || inPlayer();
 
     let st = session.state(), openedAt = Date.now(), heard = false, doneAt = null, steady = null;
@@ -174,7 +172,7 @@ function publish(inst, want) {
     const all = want.offsets.length === inst.count;
     try {
         bus.workingTuning.set({
-            offsets: mergeOffsets(inst.offsets, want.offsets, inst.count), stringCount: inst.count, instrument: inst.kind,
+            offsets: mergeOffsets(inst.kind, inst.offsets, want.offsets, inst.count), stringCount: inst.count, instrument: inst.kind,
             referencePitch: want.ref, source: 'headstock_tuner', ...(all ? { verifiedStrings: want.offsets.map(() => true) } : {}),
         }, { instrument: `${inst.kind}-${inst.count}`, provenance: all ? 'verified' : 'assumed' });
     } catch (e) { console.warn('[headstock tuner] could not save the tuning', e); }
@@ -203,7 +201,7 @@ function openByHand(pick) {
     let i = list.findIndex((o) => String(o) === String(mine));
     if (i < 0) { list.unshift(mine); i = 0; }
     if (pick !== undefined) i = pick;
-    open({ inst, want: { offsets: list[i], ref: inst.ref }, tunings: list.map((o) => ({ name: tuningName(o) })), picked: i, note: '' });
+    open({ inst, want: { offsets: list[i], ref: inst.ref }, tunings: list.map((o) => ({ name: tuningName(inst.kind, o) })), picked: i, note: '' });
 }
 
 // ── Before a song ──────────────────────────────────────────────────────────
@@ -222,7 +220,7 @@ on('song:loaded', () => {
     if (!autoOn() || builtInOpens || !inPlayer() || inRoom() || window.feedBackSplitscreen?.isActive?.()) return;
     const inst = myInstrument(), want = inst && songWants(inst);
     if (!want || want.folded || want.tooMany) return;
-    if (!needsTuning({ have: inst.offsets, haveRef: inst.ref, want: want.offsets, wantRef: want.ref })) { skipped = null; return; }
+    if (!needsTuning({ kind: inst.kind, have: inst.offsets, haveRef: inst.ref, want: want.offsets, wantRef: want.ref })) { skipped = null; return; }
     if (skipped === JSON.stringify(want.offsets) + want.ref) return;
     const release = holdSong();
     // After this event's other listeners, so the tuner lands on top of any window they open.

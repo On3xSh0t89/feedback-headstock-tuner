@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { safeOffsets, tuningName, targetsFor, needsTuning, mergeOffsets, spokenName, presetsFrom, createSession } from '../src/core.js';
+import { safeOffsets, tuningName, targetsFor, needsTuning, mergeOffsets, sharedStrings, knows, spokenName, presetsFrom, createSession } from '../src/core.js';
 import { detectPitch, RANGE } from '../src/pitch.js';
 
 const E = [0, 0, 0, 0];
@@ -11,7 +11,8 @@ function play(s, f, ms, clock) {
     while (clock.t < end) { clock.t += 40; st = s.feed(f, clock.t); }
     return st;
 }
-const start = (off = E, from = E) => ({ s: createSession({ targets: targetsFor(off, 440), from: targetsFor(from, 440).map(t => t.hz) }), c: { t: 0 } });
+const kindOf = (o) => (o.length >= 6 ? 'guitar' : 'bass');
+const start = (off = E, from = E, kind = kindOf(off)) => ({ s: createSession({ targets: targetsFor(kind, off, 440), from: targetsFor(kind, from, 440).map(t => t.hz) }), c: { t: 0 } });
 
 test('offsets above +2 drop an octave, never up', () => {
     assert.deepEqual(safeOffsets([7, 7, 7, 7]), { offsets: [-5, -5, -5, -5], folded: true });
@@ -21,29 +22,29 @@ test('offsets above +2 drop an octave, never up', () => {
     for (let o = -12; o <= 36; o++) assert.ok(safeOffsets([o]).offsets[0] <= 2);
 });
 test('tuning names', () => {
-    assert.equal(tuningName(E), 'E Standard');
-    assert.equal(tuningName([-1, -1, -1, -1]), 'Eb Standard');
-    assert.equal(tuningName([-2, 0, 0, 0]), 'Drop D');
-    assert.equal(tuningName([-5, -5, -5, -5]), 'B Standard');
-    assert.equal(tuningName([0, 0, 0, 0, 0]), 'B Standard (5-string)');
-    assert.equal(tuningName([-2, -1, 0, 0]), 'Custom (D Ab D G)');
+    assert.equal(tuningName('bass', E), 'E Standard');
+    assert.equal(tuningName('bass', [-1, -1, -1, -1]), 'Eb Standard');
+    assert.equal(tuningName('bass', [-2, 0, 0, 0]), 'Drop D');
+    assert.equal(tuningName('bass', [-5, -5, -5, -5]), 'B Standard');
+    assert.equal(tuningName('bass', [0, 0, 0, 0, 0]), 'B Standard (5-string)');
+    assert.equal(tuningName('bass', [-2, -1, 0, 0]), 'Custom (D Ab D G)');
 });
 test('targets', () => {
-    const t = targetsFor(E, 440);
+    const t = targetsFor('bass', E, 440);
     assert.deepEqual(t.map(x => x.name), ['E', 'A', 'D', 'G']);
     assert.ok(Math.abs(t[0].hz - 41.2034) < 0.001);
-    assert.ok(Math.abs(targetsFor(E, 432)[1].hz - 54) < 0.001);
+    assert.ok(Math.abs(targetsFor('bass', E, 432)[1].hz - 54) < 0.001);
 });
 test('needsTuning', () => {
-    assert.equal(needsTuning({ have: E, haveRef: 440, want: E, wantRef: 440 }), false);
-    assert.equal(needsTuning({ have: null, haveRef: 440, want: E, wantRef: 440 }), false);
-    assert.equal(needsTuning({ have: E, haveRef: 440, want: [-2, 0, 0, 0], wantRef: 440 }), true);
-    assert.equal(needsTuning({ have: [0, 0, 0, 0, 0], haveRef: 440, want: E, wantRef: 440 }), false);
-    assert.equal(needsTuning({ have: E, haveRef: 440, want: E, wantRef: 432 }), true);
+    assert.equal(needsTuning({ kind: 'bass', have: E, haveRef: 440, want: E, wantRef: 440 }), false);
+    assert.equal(needsTuning({ kind: 'bass', have: null, haveRef: 440, want: E, wantRef: 440 }), false);
+    assert.equal(needsTuning({ kind: 'bass', have: E, haveRef: 440, want: [-2, 0, 0, 0], wantRef: 440 }), true);
+    assert.equal(needsTuning({ kind: 'bass', have: [0, 0, 0, 0, 0], haveRef: 440, want: E, wantRef: 440 }), false);
+    assert.equal(needsTuning({ kind: 'bass', have: E, haveRef: 440, want: E, wantRef: 432 }), true);
 });
 test('a 4-string song on a 5-string bass leaves the low B alone', () => {
-    assert.deepEqual(mergeOffsets([-1, 0, 0, 0, 0], [-2, 0, 0, 0], 5), [-1, -2, 0, 0, 0]);
-    assert.deepEqual(mergeOffsets(null, [-2, 0, 0, 0], 4), [-2, 0, 0, 0]);
+    assert.deepEqual(mergeOffsets('bass', [-1, 0, 0, 0, 0], [-2, 0, 0, 0], 5), [-1, -2, 0, 0, 0]);
+    assert.deepEqual(mergeOffsets('bass', null, [-2, 0, 0, 0], 4), [-2, 0, 0, 0]);
 });
 test('in-tune bass: four plucks, no second round', () => {
     const { s, c } = start(); let st;
@@ -111,12 +112,12 @@ test('pitch detection: silence and noise give nothing', () => {
 
 const G = [0, 0, 0, 0, 0, 0], GUITAR = [40, 45, 50, 55, 59, 64];
 test('guitar: targets and tuning names', () => {
-    assert.deepEqual(targetsFor(G, 440).map(x => x.name), ['E', 'A', 'D', 'G', 'B', 'E']);
-    assert.ok(Math.abs(targetsFor(G, 440)[5].hz - 329.628) < 0.001);
-    assert.equal(tuningName(G), 'E Standard');
-    assert.equal(tuningName([-4, -2, -2, -2, -2, -2]), 'Drop C');
-    assert.equal(tuningName([-2, 0, 0, 0, -2, -2]), 'DADGAD');
-    assert.equal(tuningName([0, 0, 2, 2, 2, 0]), 'Open A');
+    assert.deepEqual(targetsFor('guitar', G, 440).map(x => x.name), ['E', 'A', 'D', 'G', 'B', 'E']);
+    assert.ok(Math.abs(targetsFor('guitar', G, 440)[5].hz - 329.628) < 0.001);
+    assert.equal(tuningName('guitar', G), 'E Standard');
+    assert.equal(tuningName('guitar', [-4, -2, -2, -2, -2, -2]), 'Drop C');
+    assert.equal(tuningName('guitar', [-2, 0, 0, 0, -2, -2]), 'DADGAD');
+    assert.equal(tuningName('guitar', [0, 0, 2, 2, 2, 0]), 'Open A');
 });
 test('strings that share a letter are told apart', () => {
     const names = ['E', 'A', 'D', 'G', 'B', 'E'];
@@ -125,7 +126,7 @@ test('strings that share a letter are told apart', () => {
     assert.equal(spokenName(['D', 'A', 'D', 'G'], 2), 'high D');
 });
 test("the game's tuning list, without the ones that tighten too far", () => {
-    const std = targetsFor([0, 0, 0, 0, 0], 440).map(x => x.hz), up = (o) => std.map(f => f * 2 ** (o / 12));
+    const std = targetsFor('bass', [0, 0, 0, 0, 0], 440).map(x => x.hz), up = (o) => std.map(f => f * 2 ** (o / 12));
     assert.deepEqual(presetsFrom({ Standard: std, 'High C': up(5), 'Eb Standard': up(-1), Broken: [1, 2] }, 5), [[0, 0, 0, 0, 0], [-1, -1, -1, -1, -1]]);
     assert.deepEqual(presetsFrom(undefined, 4), [[0, 0, 0, 0]]);
 });
@@ -146,9 +147,9 @@ test('guitar: every string of every common tuning is itself when tuned from stan
         }
     }
 });
-test('guitar pitch detection: within 0.1 cent from low B to F#4', () => {
+test('guitar pitch detection: within 0.1 cent from low D to F#4', () => {
     let worst = 0;
-    for (const sr of [44100, 48000]) for (const m of [35, 36, 38, 40, 45, 50, 55, 59, 64, 66]) for (const c of [-37, 0, 21]) for (const amp of [0.4, 0.02]) {
+    for (const sr of [44100, 48000]) for (const m of [26, 28, 30, 33, 35, 36, 38, 40, 45, 50, 55, 59, 64, 66]) for (const c of [-37, 0, 21]) for (const amp of [0.4, 0.02]) {
         const f0 = hz(m, c);
         const x = Float32Array.from({ length: 4096 }, (_, i) => { const t = 2 * Math.PI * f0 * i / sr; return amp * (0.5 * Math.sin(t + 1) + 0.35 * Math.sin(2 * t) + 0.15 * Math.sin(3 * t + 2)); });
         const got = detectPitch(x, sr, RANGE.guitar).hz;
@@ -156,4 +157,56 @@ test('guitar pitch detection: within 0.1 cent from low B to F#4', () => {
         worst = Math.max(worst, Math.abs(1200 * Math.log2(got / f0)));
     }
     assert.ok(worst < 0.1, `worst ${worst.toFixed(3)} cents`);
+});
+
+const SETS = {
+    'bass-4': [28, 33, 38, 43], 'bass-5': [23, 28, 33, 38, 43], 'bass-6': [23, 28, 33, 38, 43, 48],
+    'guitar-6': GUITAR, 'guitar-7': [35, ...GUITAR], 'guitar-8': [30, 35, ...GUITAR],
+};
+test('every string count the game offers: plucks finish, from standard and from two down', () => {
+    for (const [key, midis] of Object.entries(SETS)) {
+        const [kind, n] = key.split('-'), zero = midis.map(() => 0);
+        assert.ok(knows(kind, Number(n)));
+        for (const o of [0, -2]) {
+            const { s, c } = start(midis.map(() => o), zero, kind); let st;
+            midis.forEach((m, i) => {
+                s.jump(i);
+                st = play(s, hz(m), 400, c);
+                assert.equal(st.wrong, null, `${key} ${o} string ${i}`);
+                assert.ok(Math.abs(st.cents + 100 * o) < 0.1, `${key} ${o} string ${i}: ${st.cents}`);
+            });
+            s.jump(0);
+            for (let r = 0; r < 2 && st.phase !== 'done'; r++) for (const m of midis) { play(s, null, 400, c); st = play(s, hz(m + o), 900, c); }
+            assert.equal(st.phase, 'done', `${key} ${o}`);
+        }
+    }
+    for (const [k, n] of [['bass', 7], ['guitar', 5], ['guitar', 9]]) assert.equal(knows(k, n), false);
+});
+test('six strings means different notes on bass and guitar', () => {
+    assert.deepEqual(targetsFor('bass', G, 440).map(x => x.name), ['B', 'E', 'A', 'D', 'G', 'C']);
+    assert.ok(Math.abs(targetsFor('bass', G, 440)[5].hz - 130.813) < 0.001);
+    assert.equal(tuningName('bass', G), 'B Standard (6-string)');
+    assert.equal(tuningName('bass', [-2, -2, 0, 0, 0, -2]).startsWith('Open'), false);
+});
+test('names on 7 and 8 strings', () => {
+    assert.equal(tuningName('guitar', [0, 0, 0, 0, 0, 0, 0]), 'B Standard (7-string)');
+    assert.equal(tuningName('guitar', [-2, 0, 0, 0, 0, 0, 0]), 'Drop A');
+    assert.equal(tuningName('guitar', [0, 0, 0, 0, 0, 0, 0, 0]), 'F# Standard (8-string)');
+    assert.equal(tuningName('guitar', [-2, 0, 0, 0, 0, 0, 0, 0]), 'Drop E');
+    assert.equal(tuningName('guitar', [-2, -2, 0, 0, 0, 0, 0, 0]), 'Drop A + Drop E');
+    assert.deepEqual(targetsFor('guitar', [-1, -1, -1, -1, -1, -1], 440).map(x => x.name), ['Eb', 'Ab', 'Db', 'Gb', 'Bb', 'Eb']);
+    assert.deepEqual(targetsFor('guitar', [-2, 0, 0, -1, -2, -2], 440).map(x => x.name), ['D', 'A', 'D', 'F#', 'A', 'D']);
+});
+test('a smaller part lands on the right strings of every bigger instrument', () => {
+    for (const [big, bm] of Object.entries(SETS)) for (const [small, sm] of Object.entries(SETS)) {
+        const [kind] = big.split('-');
+        if (small.split('-')[0] !== kind || sm.length > bm.length) continue;
+        assert.deepEqual(sharedStrings(kind, bm, sm.length), sm, `${small} on ${big}`);
+        const merged = mergeOffsets(kind, null, sm.map(() => -1), bm.length);
+        assert.deepEqual(bm.filter((_, i) => merged[i] === -1), sm, `${small} on ${big}`);
+    }
+    // E A D G song in Eb, six-string bass in standard: low B and high C stay put.
+    assert.deepEqual(mergeOffsets('bass', G, [-1, -1, -1, -1], 6), [0, -1, -1, -1, -1, 0]);
+    assert.equal(needsTuning({ kind: 'bass', have: [-1, 0, 0, 0, 0, -1], haveRef: 440, want: E, wantRef: 440 }), false);
+    assert.equal(needsTuning({ kind: 'guitar', have: [-2, 0, 0, 0, 0, 0, 0], haveRef: 440, want: G, wantRef: 440 }), false);
 });

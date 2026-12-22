@@ -6,8 +6,9 @@ that string with a reading in tenths of a cent.
 
 ![The tuner with the low E string 6.4 cents flat](docs/tuner.jpg)
 
-Works with **6-string guitar** and **4- or 5-string bass**. Other instruments
-get feedBack's standard tuner.
+Works with every instrument feedBack offers: **6-, 7- and 8-string guitar** and
+**4-, 5- and 6-string bass**. The one exception is a 5-string bass strung with a
+high C, which gets the standard tuner.
 
 ## Using it
 
